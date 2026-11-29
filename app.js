@@ -7,14 +7,17 @@ function render(){
   box.className='thumb';img.src=item.url;img.alt=item.file.name;remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+item.file.name);
   remove.onclick=()=>{URL.revokeObjectURL(item.url);selected.delete(key);render()};box.append(img,remove);el('photos').append(box);
  }
- el('count').textContent=selected.size?'已選 '+selected.size+' 張，可繼續加入。':'可選多張，照片只在本機預覽。';
+ el('count').textContent=selected.size?'已選 '+selected.size+' 張，還可以再加。':'可以選很多張。照片只留在這支手機，不會上傳。';
 }
 // 同一次選取裡的照片一定是不同張，全部加入；跨次選取時檔名、大小、修改時間都相同才視為重複。
 el('files').onchange=e=>{const batch=new Set();for(const file of e.target.files){let key=JSON.stringify([file.name,file.size,file.lastModified]);if(batch.has(key))key+='#'+batch.size;else if(selected.has(key))continue;batch.add(key);selected.set(key,{file,url:URL.createObjectURL(file)})}e.target.value='';render()};
 // 草稿框依內容長高，手機上不用在小框裡捲動。
 function fit(t){t.style.height='auto';t.style.height=t.scrollHeight+'px'}
 
-// 【修正一】LINE：沒選對象就不產生；沒填貢獻不替對方編功勞；預告改成活動資訊，不先謝「用心準備」、不說辛苦了。
+// 現場一句話：只用小編自己寫的句子，每句補上句號。
+function sceneText(raw){return raw.split(/\n+/).map(s=>s.trim()).filter(Boolean).map(s=>/[。！？!?～~…]$/.test(s)?s:s+'。').join('')}
+
+// LINE：沒選對象就不產生；沒填貢獻不替對方編功勞；預告改成活動資訊，不先謝「用心準備」、不說辛苦了。
 function lineThanks(name,items,kind,recipient,help,upcoming){
  if(!kind)return '';
  const teacher=kind==='老師'||/老師$/.test(recipient);
@@ -25,54 +28,110 @@ function lineThanks(name,items,kind,recipient,help,upcoming){
  return greeting+'\n\n'+thanks+'\n'+(teacher?'您':'大家')+'辛苦了！🙏\n長流社區發展協會 敬上';
 }
 
-// 【修正二】FB：謝詞改成「謝謝某某＋做了什麼」，謝老師時仍謝參與者；關鍵字改成條列，不再串成「內容有下週三、活動中心」或全部歸給志工。
-// 語調依活動名稱與關鍵字：舞蹈、表演、比賽類走熱鬧，其餘走溫馨；回顧與志工感謝加上關鍵字標籤（預告不加，避免時間地點變標籤）。
-function compose(name,items,tone,photos,kind,recipient,help){
+// FB：謝詞是「謝謝某某＋做了什麼」，謝老師時仍謝參與者；關鍵字條列；現場一句話原文放進內文。
+// 語調依活動名稱與關鍵字：舞蹈、表演、比賽類走熱鬧，其餘走溫馨；回顧與志工感謝加關鍵字標籤（預告不加）。
+function compose(name,items,tone,photos,kind,recipient,help,scene){
  const clean=s=>s.replace(/[^\p{L}\p{N}_]/gu,'');
  const list=items.map(x=>'・'+x).join('\n');
+ const said=sceneText(scene||'');
  const topic=name+items.join('');
  const lively=/舞|表演|演出|比賽|踩街|運動|健走|球|闖關|晚會|唱|歌|鼓/.test(topic);
  const mark=/舞/.test(topic)?'💃':lively?'🎉':'❤️';
  const keyTags=items.map(clean).filter(x=>x.length>=2&&x.length<=8).slice(0,4);
  const tags=extra=>[...new Set(['長流社區',clean(name),...extra].filter(Boolean))].map(x=>'#'+x).join(' ');
- if(tone==='活動預告')return mark+' 長流社區邀大家一起來｜'+name+' '+mark+'\n\n鄉親好朋友，「'+name+'」要來囉！\n'+list+'\n\n歡迎大家揪伴來參加！\n\n'+tags([]);
+ if(tone==='活動預告')return mark+' 長流社區邀大家一起來｜'+name+' '+mark+'\n\n鄉親好朋友，「'+name+'」要來囉！\n'+list+'\n'+(said?'\n'+said+'\n':'')+'\n歡迎大家揪伴來參加！\n\n'+tags([]);
  const who=recipient||(help&&kind?(kind==='老師'?'老師':'活動團隊'):'');
  const special=who?'謝謝'+who+(help||'的用心付出')+'！':'';
- if(tone==='志工感謝')return '❤️ '+name+'，謝謝有你們 ❤️\n\n這次「'+name+'」：\n'+list+'\n\n謝謝一起投入的志工夥伴，大家辛苦了！'+(special?'\n'+special:'')+'\n\n'+tags([...keyTags,'志工夥伴']);
+ if(tone==='志工感謝')return '❤️ '+name+'，謝謝有你們 ❤️\n\n這次「'+name+'」：\n'+list+(said?'\n\n'+said:'')+'\n\n謝謝一起投入的志工夥伴，大家辛苦了！'+(special?'\n'+special:'')+'\n\n'+tags([...keyTags,'志工夥伴']);
  const closing=lively?'大家一起動起來，長流社區越來越熱鬧！💪':'有大家作伴，社區就多一份溫暖。❤️';
- return mark+' 長流社區活動手記｜'+name+' '+mark+'\n\n這次「'+name+'」的幾個片段：\n'+list+'\n'+(photos?'\n一起來看看活動照片吧！📸\n':'')+'\n'+(special?special+'\n也':'')+'謝謝每一位一起參與的鄉親和幫忙的夥伴！'+closing+'\n\n'+tags(keyTags);
+ return mark+' 長流社區活動手記｜'+name+' '+mark+'\n\n這次「'+name+'」的幾個片段：\n'+list+(said?'\n\n'+said:'')+'\n'+(photos?'\n一起來看看活動照片吧！📸\n':'')+'\n'+(special?special+'\n也':'')+'謝謝每一位一起參與的鄉親和幫忙的夥伴！'+closing+'\n\n'+tags(keyTags);
 }
 
-// 【修正三】手動修改過的草稿，重新產生前要再按一次確認；文字欄位與草稿暫存在本機，分頁被回收或重新整理後可找回。
-const SAVE_KEY='lili-draft-v1',FIELDS=['name','keys','tone','kind','recipient','help','output','line'];
-const dirty={output:false,line:false};
-function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify({...Object.fromEntries(FIELDS.map(id=>[id,el(id).value])),dirty}))}catch{}}
-function restore(){try{const d=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(!d)return;for(const id of FIELDS)if(typeof d[id]==='string')el(id).value=d[id];Object.assign(dirty,d.dirty||{});el('copy').disabled=!el('output').value.trim();el('copyLine').disabled=!el('line').value.trim();fit(el('output'));fit(el('line'))}catch{}}
-for(const id of ['name','keys','recipient','help'])el(id).addEventListener('input',save);
+// 「現場看到的事」在預告時改問「想提醒鄉親的話」。
+function sceneLabel(){const pre=el('tone').value==='活動預告';el('sceneLabel').textContent=pre?'想提醒鄉親的話（可不填）':'現場看到的事（可不填）';el('scene').placeholder=pre?'例如：請自備環保餐具':'例如：長輩邊吃邊聊，笑聲沒停過'}
+el('tone').addEventListener('change',sceneLabel);
+
+// 暫存目前表單與草稿；手動修改過的草稿，重新產生前要再按一次。
+const SAVE_KEY='lili-draft-v1',FIELDS=['name','keys','scene','tone','kind','recipient','help','output','line'];
+const dirty={output:false,line:false};let current=null;
+function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify({...Object.fromEntries(FIELDS.map(id=>[id,el(id).value])),dirty,current}))}catch{}}
+for(const id of ['name','keys','scene','recipient','help'])el(id).addEventListener('input',save);
 for(const id of ['tone','kind'])el(id).addEventListener('change',save);
 
-// 手機頁面裡跳不出確認框，改成「再按一次」：按鈕變色並寫明會蓋掉哪一份。
+// 最近 10 場草稿，存在這支手機。
+const HIST_KEY='lili-history-v1';
+function loadHist(){try{const h=JSON.parse(localStorage.getItem(HIST_KEY)||'[]');return Array.isArray(h)?h:[]}catch{return[]}}
+function saveHist(h){try{localStorage.setItem(HIST_KEY,JSON.stringify(h.slice(0,10)))}catch{}}
+function stamp(t){const d=new Date(t);return (d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+function renderHist(){
+ const h=loadHist(),list=el('history');list.replaceChildren();
+ if(!h.length){const li=document.createElement('li');li.className='hint';li.textContent='還沒有草稿。按 ④ 之後會自動存在這裡。';list.append(li);return}
+ for(const it of h){
+  const li=document.createElement('li'),b=document.createElement('button'),t=document.createElement('span'),s=document.createElement('small');
+  b.type='button';if(it.id===current)b.className='now';
+  t.textContent=it.name||'（未命名）';s.textContent=stamp(it.id)+'・'+(it.tone||'')+(it.id===current?'・目前':'');
+  b.append(t,s);b.onclick=()=>useHist(it.id);li.append(b);list.append(li);
+ }
+}
+// 沒改過就重按產生：取代同一場的那筆；改過才另存一筆，舊的修改版不會不見。
+function pushHist(replace){let h=loadHist();const name=el('name').value.trim();if(replace)h=h.filter(x=>!(x.id===current&&x.name===name));current=Date.now();h.unshift({id:current,name,tone:el('tone').value,fb:el('output').value,line:el('line').value});saveHist(h);renderHist()}
+function updateHist(){if(!current)return;const h=loadHist(),it=h.find(x=>x.id===current);if(it){it.fb=el('output').value;it.line=el('line').value;saveHist(h)}}
+function useHist(id){
+ const it=loadHist().find(x=>x.id===id);if(!it)return;
+ current=id;el('name').value=it.name||'';if(it.tone)el('tone').value=it.tone;sceneLabel();
+ el('output').value=it.fb||'';el('line').value=it.line||'';
+ dirty.output=!!el('output').value.trim();dirty.line=!!el('line').value.trim();disarm();
+ refreshButtons();fit(el('output'));fit(el('line'));save();renderHist();
+ el('status').textContent='已放回「'+(it.name||'草稿')+'」（'+stamp(id)+'）';el('lineStatus').textContent='';
+ el('result').scrollIntoView({block:'start'});
+}
+
+// 按鈕狀態：草稿有字才能複製、分享、傳 LINE。
+function setLineLink(){const t=el('line').value,a=el('sendLine');if(t.trim()){a.href='https://line.me/R/msg/text/?'+encodeURIComponent(t);a.setAttribute('aria-disabled','false')}else{a.href='#';a.setAttribute('aria-disabled','true')}}
+function refreshButtons(){const fb=!!el('output').value.trim(),ln=!!el('line').value.trim();el('copy').disabled=!fb;el('shareFb').disabled=!fb;el('copyLine').disabled=!ln;setLineLink()}
+
 const GEN=el('form').querySelector('button.wide'),GEN_TEXT=GEN.textContent;let armed=false;
 function disarm(){if(armed){armed=false;GEN.textContent=GEN_TEXT;GEN.classList.remove('warn')}}
-el('form').onsubmit=e=>{e.preventDefault();const name=el('name').value.trim(),items=el('keys').value.split(/[、，,；;。\n\u3000]+/).map(x=>x.trim()).filter(Boolean);if(!name||!items.length){const field=el(!name?'name':'keys');field.setCustomValidity('請輸入活動內容');field.reportValidity();field.oninput=()=>field.setCustomValidity('');return}
+
+el('form').onsubmit=e=>{e.preventDefault();const name=el('name').value.trim(),items=el('keys').value.split(/[、，,；;。\n　]+/).map(x=>x.trim()).filter(Boolean);if(!name||!items.length){const field=el(!name?'name':'keys');field.setCustomValidity(!name?'請寫活動名稱':'請寫這次做了哪些事');field.reportValidity();field.oninput=()=>{field.setCustomValidity('');save()};return}
  const edited=['output','line'].filter(id=>dirty[id]&&el(id).value.trim());
  if(edited.length&&!armed){armed=true;GEN.textContent='再按一次會蓋掉你改過的'+edited.map(id=>id==='output'?' FB 貼文':' LINE 謝詞').join('和');GEN.classList.add('warn');return}
  disarm();
- const tone=el('tone').value,recipient=el('recipient').value.trim(),help=el('help').value.trim();
+ const tone=el('tone').value,recipient=el('recipient').value.trim(),help=el('help').value.trim(),scene=el('scene').value;
  let kind=el('kind').value;
  if(!kind&&recipient){kind=/老師$/.test(recipient)?'老師':'活動單位';el('kind').value=kind}
- el('output').value=compose(name,items,tone,selected.size,kind,recipient,help);
+ el('output').value=compose(name,items,tone,selected.size,kind,recipient,help,scene);
  el('line').value=lineThanks(name,items,kind,recipient,help,tone==='活動預告');
  fit(el('output'));fit(el('line'));
- dirty.output=dirty.line=false;save();
- el('copy').disabled=false;el('status').textContent='草稿已產生';
- el('copyLine').disabled=!el('line').value;el('lineStatus').textContent=kind?'':'要產生 LINE 謝詞，請先選「傳給誰」或填稱呼。';
+ dirty.output=dirty.line=false;pushHist(!edited.length);save();refreshButtons();
+ el('status').textContent='草稿好了，可以直接改字。';
+ el('lineStatus').textContent=kind?'':'要產生 LINE 謝詞，請在 ③ 選「傳給誰」或填稱呼。';
  el('result').scrollIntoView({block:'nearest'});};
+
+async function copyText(text){try{await navigator.clipboard.writeText(text);return true}catch{return false}}
 function connectCopy(area,button,status){
  const draft=el(area),action=el(button),notice=el(status);
- draft.oninput=()=>{action.disabled=!draft.value.trim();notice.textContent='';dirty[area]=true;fit(draft);disarm();save()};
- action.onclick=async()=>{try{await navigator.clipboard.writeText(draft.value);notice.textContent='已複製'}catch{draft.focus();draft.select();notice.textContent='已選取全文，請點選複製'}};
+ draft.oninput=()=>{refreshButtons();notice.textContent='';dirty[area]=true;fit(draft);disarm();updateHist();save()};
+ action.onclick=async()=>{if(await copyText(draft.value))notice.textContent='已複製，可以去貼上了。';else{draft.focus();draft.select();notice.textContent='已把全文選起來，請長按文字選「複製」。'}};
 }
 connectCopy('output','copy','status');
 connectCopy('line','copyLine','lineStatus');
+
+// 分享到 FB：FB 不讓別的 App 預先填文字，所以先複製文字，再把照片送進 FB，發文時長按貼上。
+el('shareFb').onclick=async()=>{
+ const text=el('output').value,copied=await copyText(text),files=[...selected.values()].map(x=>x.file),notice=el('status');
+ const data=files.length?{files,text}:{text};
+ let ok=false;try{ok=!!(navigator.canShare&&navigator.canShare(data))}catch{}
+ if(!ok){notice.textContent=(copied?'文字已複製。':'請先按「複製文字」。')+'這支手機不能直接分享，請打開 FB 發文，長按貼上文字，再加照片。';return}
+ try{await navigator.share(data);notice.textContent=copied?'文字已複製：在 FB 發文框長按，選「貼上」。':'請回來按「複製文字」，再到 FB 長按貼上。'}
+ catch(e){notice.textContent=e&&e.name==='AbortError'?'已取消分享。':(copied?'文字已複製。':'')+'分享沒有成功，請打開 FB 發文，長按貼上文字，再加照片。'}
+};
+el('sendLine').addEventListener('click',e=>{if(el('sendLine').getAttribute('aria-disabled')==='true'){e.preventDefault();return}el('lineStatus').textContent='正在打開 LINE：選好聯絡人後按傳送。'});
+
+// 重新打開時還原上次的表單、草稿和歷史。
+function restore(){try{const d=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(d){for(const id of FIELDS)if(typeof d[id]==='string')el(id).value=d[id];Object.assign(dirty,d.dirty||{});if(typeof d.current==='number')current=d.current}}catch{}
+ sceneLabel();refreshButtons();fit(el('output'));fit(el('line'));renderHist()}
 restore();
+
+// 離線可用：放在網站上時註冊 service worker；在不支援的地方（例如 Claude 頁面）會安靜略過。
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){navigator.serviceWorker.register('sw.js').catch(()=>{})}
