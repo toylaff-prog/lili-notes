@@ -4,15 +4,15 @@
  * 只在「指令碼屬性」放金鑰，不要寫進程式碼：
  *   GEMINI_API_KEY  必填，Google AI Studio 取得的 API 金鑰
  *   ACCESS_CODE     必填，自訂通行碼（網頁要帶同一組才會回應）
- *   MODEL           選填，預設 gemini-3.8-flash
- *   FALLBACK_MODEL  選填，預設 gemini-3.5-flash-lite（主要模型忙碌或不能用時改用）
+ *   MODEL           選填，預設 gemini-3.5-flash（有免費額度）
+ *   FALLBACK_MODEL  選填，預設 gemini-3.1-flash-lite（主要模型忙碌或不能用時改用，也有免費額度）
  *   DAILY_LIMIT     選填，每天最多幾次，預設 40
  *
  * 部署：部署 → 新增部署作業 → 類型「網頁應用程式」→ 執行身分「我」→ 存取權「所有人」。
  */
 
-var DEFAULT_MODEL = 'gemini-3.8-flash';
-var DEFAULT_FALLBACK = 'gemini-3.5-flash-lite';
+var DEFAULT_MODEL = 'gemini-3.5-flash';
+var DEFAULT_FALLBACK = 'gemini-3.1-flash-lite';
 var MAX_IMAGES = 6;
 
 function doPost(e) {

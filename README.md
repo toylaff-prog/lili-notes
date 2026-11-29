@@ -26,7 +26,7 @@ git push origin main:gh-pages
 
 1. 到 Google AI Studio 建立 Gemini API 金鑰。
 2. 到 script.google.com 新增專案，把 `apps-script/Code.gs` 的內容整份貼上。
-3. 專案設定 → 指令碼屬性，新增：`GEMINI_API_KEY`（金鑰）、`ACCESS_CODE`（自訂通行碼）。選填：`MODEL`（預設 gemini-3.8-flash）、`FALLBACK_MODEL`（預設 gemini-3.5-flash-lite）、`DAILY_LIMIT`（預設每天 40 次）。
+3. 專案設定 → 指令碼屬性，新增：`GEMINI_API_KEY`（金鑰）、`ACCESS_CODE`（自訂通行碼）。選填：`MODEL`（預設 gemini-3.5-flash）、`FALLBACK_MODEL`（預設 gemini-3.1-flash-lite）、`DAILY_LIMIT`（預設每天 40 次）。
 4. 編輯器選 `testSetup` 按執行，確認屬性都已設定。
 5. 部署 → 新增部署作業 → 網頁應用程式，執行身分「我」，存取權「所有人」，複製網址（…/exec）。
 6. 打開網站最下面「AI 看照片設定」，填網址和通行碼後儲存，再把「設定連結」用 LINE 傳給小編。
