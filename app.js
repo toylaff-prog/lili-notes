@@ -184,7 +184,7 @@ function makeReport(){
 el('makeReport').onclick=makeReport;
 el('printReport').onclick=()=>{try{window.print()}catch{}};
 
-// AI 看照片：照片縮小後送到自己的 Google Apps Script，由它呼叫 Gemini；想出來的句子要小編勾選才放進去。
+// AI 寫句子：依活動名稱和「做了哪些事」寫；有選照片就縮小後一起送去當參考。送到自己的 Google Apps Script，由它呼叫 Gemini；寫出來的句子要小編勾選才放進去。
 const AI_KEY='lili-ai-v1';
 const AI_URL_OK=/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;   // 只接受 Apps Script 網址，避免照片被送到別的地方
 function aiConf(){try{const c=JSON.parse(localStorage.getItem(AI_KEY)||'null');return c&&AI_URL_OK.test(c.url)&&c.code?c:null}catch{return null}}
@@ -194,9 +194,12 @@ function unb64url(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+
 function aiLink(c){return location.origin+location.pathname+'#ai='+b64url(JSON.stringify({url:c.url,code:c.code}))}
 function aiRefresh(){
  const c=aiConf(),btn=el('aiDescribe'),hint=el('aiHint');
- btn.disabled=!c||!selected.size;
+ const topic=el('name').value.trim()||el('keys').value.trim();
+ btn.disabled=!c||!topic;
  hint.textContent=!c?'這個功能要先設定一次：請家人打開最下面的「AI 看照片設定」，或傳設定連結給你。'
-  :!selected.size?'先在 ① 選照片，再按這裡。':'按下後，選的照片（最多 6 張）會傳給 Google 的 AI（Gemini）看，只用來想句子。想出來的句子要你勾選才會用。';
+  :!topic?'先寫好活動名稱和做了哪些事，再按這裡。'
+  :selected.size?'AI 會依活動主題寫幾句，選的照片（最多 6 張）會傳給 Google 的 AI（Gemini）當參考。寫出來的句子要你勾選才會用。'
+  :'AI 會依活動主題寫幾句；有選照片的話，會拿照片當參考。寫出來的句子要你勾選才會用。';
 }
 async function shrink(file){
  let src,w,h;
@@ -206,24 +209,25 @@ async function shrink(file){
  cv.getContext('2d').drawImage(src,0,0,cv.width,cv.height);return cv.toDataURL('image/jpeg',0.8).split(',')[1];
 }
 let aiItems=[],aiCaptions=[];
+['name','keys'].forEach(id=>el(id).addEventListener('input',aiRefresh));
 el('aiDescribe').onclick=async()=>{
- const c=aiConf();if(!c||!selected.size){aiRefresh();return}
+ const c=aiConf();if(!c||!(el('name').value.trim()||el('keys').value.trim())){aiRefresh();return}
  const box=el('aiBox'),status=el('aiStatus'),btn=el('aiDescribe');
  box.hidden=false;el('aiList').replaceChildren();el('aiUse').hidden=el('aiCaps').hidden=true;
- status.textContent='正在看照片，大約 10 到 30 秒，請稍等…';btn.disabled=true;
+ status.textContent='AI 正在寫，大約 30 秒到 1 分鐘，請稍等…';btn.disabled=true;
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),90000);
  try{
   aiItems=[...selected.values()].slice(0,6);
   const images=await Promise.all(aiItems.map(x=>shrink(x.file)));
   const res=await fetch(c.url,{method:'POST',body:JSON.stringify({code:c.code,name:el('name').value.trim(),keys:el('keys').value.trim(),tone:el('tone').value,images}),signal:ctrl.signal});
   const d=await res.json();
-  if(d.error||!Array.isArray(d.sentences)||!d.sentences.length){status.textContent=d.error||'AI 沒有想出句子，請換幾張照片再試。';return}
+  if(d.error||!Array.isArray(d.sentences)||!d.sentences.length){status.textContent=d.error||'AI 沒有寫出句子，請再按一次試試看。';return}
   aiCaptions=Array.isArray(d.captions)?d.captions:[];
   const list=el('aiList');
   d.sentences.forEach((t,i)=>{const li=document.createElement('li'),lb=document.createElement('label'),cb=document.createElement('input'),sp=document.createElement('span');cb.type='checkbox';cb.value=String(t);cb.id='aiS'+i;sp.textContent=String(t);lb.append(cb,sp);li.append(lb);list.append(li)});
   el('aiUse').hidden=false;el('aiCaps').hidden=!aiCaptions.some(x=>String(x||'').trim());
-  status.textContent='AI 想了 '+d.sentences.length+' 句。請勾選照片裡真的有的，再按「用勾選的句子」。';
- }catch(e){status.textContent=navigator.onLine===false?'現在沒有網路，看照片需要網路。':e&&e.name==='AbortError'?'等太久了，請晚點再試，或少選幾張照片。':'連不上 AI，請晚點再試。'}
+  status.textContent='AI 寫了 '+d.sentences.length+' 句。請勾選想用、而且符合實際情形的，再按「用勾選的句子」。';
+ }catch(e){status.textContent=navigator.onLine===false?'現在沒有網路，AI 寫句子需要網路。':e&&e.name==='AbortError'?'等太久了，請晚點再試，或少選幾張照片。':'連不上 AI，請晚點再試。'}
  finally{clearTimeout(timer);aiRefresh()}
 };
 el('aiUse').onclick=()=>{
@@ -255,7 +259,7 @@ function restore(){try{const d=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'
  sceneLabel();refreshButtons();fit(el('output'));fit(el('line'));renderHist()}
 restore();
 aiShowLink();aiRefresh();
-if(el('aiHint').dataset.justSet){el('aiHint').textContent='AI 看照片已經設定好了。選照片後按上面的按鈕就能用。'}
+if(el('aiHint').dataset.justSet){el('aiHint').textContent='AI 寫句子已經設定好了。寫好活動名稱後按上面的按鈕就能用。'}
 
 // 離線可用：放在網站上時註冊 service worker；在不支援的地方（例如 Claude 頁面）會安靜略過。
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){navigator.serviceWorker.register('sw.js').catch(()=>{})}

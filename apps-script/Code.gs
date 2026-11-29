@@ -1,5 +1,6 @@
 /**
- * 里里手記：AI 看照片（Google Apps Script 網頁應用程式）
+ * 里里手記：AI 幫忙寫句子（Google Apps Script 網頁應用程式）
+ * 依活動名稱和「做了哪些事」寫貼文句子；照片可有可無，只當輔助參考。
  *
  * 只在「指令碼屬性」放金鑰，不要寫進程式碼：
  *   GEMINI_API_KEY  必填，Google AI Studio 取得的 API 金鑰
@@ -27,7 +28,7 @@ function doPost(e) {
   if (!key) return out_({ error: '後端還沒放 API 金鑰' });
 
   var images = (req.images || []).filter(function (s) { return typeof s === 'string' && s.length > 100; }).slice(0, MAX_IMAGES);
-  if (!images.length) return out_({ error: '沒有收到照片' });
+  if (!String(req.name || '').trim() && !String(req.keys || '').trim()) return out_({ error: '請先寫活動名稱或做了哪些事' });
 
   // 每日上限，避免額度被用光
   var today = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyyMMdd');
@@ -63,23 +64,31 @@ function buildRequest_(req, images) {
   var name = String(req.name || '').slice(0, 60);
   var keys = String(req.keys || '').slice(0, 300);
   var tone = String(req.tone || '活動回顧').slice(0, 10);
+  var purpose = tone === '活動預告'
+    ? '這是「活動預告」：句子要寫成邀請，介紹活動內容和可以期待什麼，不要寫成已經發生的事；照片若是以前的活動，只能當作「上次的樣子」參考。'
+    : tone === '志工感謝'
+      ? '這是「志工感謝」：以謝謝志工的付出為主，說明他們這次投入了什麼。'
+      : '這是「活動回顧」：跟沒到場的鄉親分享這次活動做了什麼、亮點在哪裡。';
   var prompt = [
-    '你是南投縣國姓鄉長流社區發展協會的小編助手。請看這 ' + images.length + ' 張活動照片，用台灣繁體中文寫「照片裡看得到的事」，給小編挑選放進 Facebook 活動貼文。',
-    '規則：',
-    '1. 只寫照片裡看得見的事：大家在做什麼、穿著、道具、場地布置、動作、表情。',
-    '2. 不要猜名字、身分、職稱、年齡、確切人數、日期或地名；照片上有清楚的文字才可以寫。看不清楚就不要寫。',
-    '3. 不要寫照片看不出來的感受、對話或成效（例如「大家收穫滿滿」「身體更健康了」）；可以寫看得到的表情，例如「臉上帶著笑容」。',
-    '4. 語氣溫暖親切，像社區鄉親在說話；每句 15 到 35 個字，不要表情符號，不要主題標籤，不要驚嘆號連用。',
-    '5. sentences：寫 4 到 6 句，可以直接放進貼文，每句講不同的畫面，不要重複。',
-    '6. captions：依照片順序，每張照片一句 10 到 20 個字的照片說明，給公所成果報告用，語氣平實，不要形容詞堆疊。',
-    '小編提供的事實（可以用來理解照片，但不要加上沒提供的細節）：活動名稱「' + name + '」；這次做了哪些事：' + (keys || '（沒寫）') + '；貼文用途：' + tone + '。'
+    '你是南投縣國姓鄉長流社區發展協會的 Facebook 小編，要寫幾句給鄉親看的活動貼文內文，讓小編挑選使用。',
+    '活動名稱：「' + (name || '（沒寫）') + '」；這次做了哪些事：' + (keys || '（沒寫）') + '。',
+    purpose,
+    images.length ? '另附 ' + images.length + ' 張活動照片，只是輔助參考。' : '這次沒有附照片，請只依活動主題來寫。',
+    '寫法：',
+    '1. 以活動主題和「做了哪些事」為主軸：寫這個活動在做什麼、大家怎麼參與、哪裡有趣或溫馨、對社區的意義，讓沒到場的鄉親讀了也想參加。',
+    '2. 照片只拿來補一點真實的小細節（例如動作、道具、場地、大家的笑容），一句最多帶一個，而且要跟主題有關；照片看不清楚就不用提。',
+    '3. 不要描述照片本身：不要出現「照片中」「圖中」「畫面裡」，不要寫衣服顏色、誰站在哪裡、排成幾列這類流水帳。',
+    '4. 不要編造事實：不寫名字、身分、確切人數、日期、地名、對話、名次或具體成效；小編沒提供、照片也看不出來的事，不要寫成發生過。可以寫一般的氣氛和心意，例如「一起動一動，心情也跟著輕鬆起來」。',
+    '5. 語氣像社區裡熱心的鄰居在分享，口語、溫暖、自然，有台灣鄉下的親切感；句子長短要有變化，每句 12 到 40 個字；不要表情符號，不要主題標籤，整段驚嘆號最多兩個。',
+    '6. sentences：寫 4 到 5 句，依序接起來就是一段通順的內文（第一句帶出活動，中間講內容和亮點，最後一句溫暖收尾），每句講不同的重點，不要重複。',
+    images.length ? '7. captions：依照片順序，每張一句 10 到 20 個字的照片說明，給公所成果報告用，平實寫出照片裡和這次活動有關的內容。' : '7. captions：沒有照片，回傳空陣列。'
   ].join('\n');
   var parts = [{ text: prompt }];
   images.forEach(function (b64) { parts.push({ inlineData: { mimeType: 'image/jpeg', data: b64 } }); });
   return {
     contents: [{ role: 'user', parts: parts }],
     generationConfig: {
-      temperature: 0.4,
+      temperature: 0.7,
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'OBJECT',
