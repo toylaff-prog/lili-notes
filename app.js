@@ -28,8 +28,11 @@ el('files').onchange=e=>{const batch=new Set();for(const file of e.target.files)
 // 草稿框依內容長高，手機上不用在小框裡捲動。
 function fit(t){t.style.height='auto';t.style.height=t.scrollHeight+'px'}
 
-// 現場一句話：只用小編自己寫的句子，每句補上句號。
-function sceneText(raw){return raw.split(/\n+/).map(s=>s.trim()).filter(Boolean).map(s=>/[。！？!?～~…]$/.test(s)?s:s+'。').join('')}
+// 現場一句話：只用小編自己寫的句子，每句補上句號；一句一行，貼到 FB 才不會擠成一大段。
+function sceneText(raw){return raw.split(/\n+/).map(s=>s.trim()).filter(Boolean).map(s=>/[。！？!?～~…]$/.test(s)?s:s+'。').join('\n')}
+
+// FB 會把貼上的空行吃掉，段落全黏在一起；在空行放一個看不見的盲文空白字元（U+2800），FB 就會保留空行。
+function fbText(t){return t.split('\n').map(s=>s.trim()?s:'⠀').join('\n')}
 
 // LINE：沒選對象就不產生；沒填貢獻不替對方編功勞；預告改成活動資訊，不先謝「用心準備」、不說辛苦了。
 function lineThanks(name,items,kind,recipient,help,upcoming){
@@ -44,21 +47,34 @@ function lineThanks(name,items,kind,recipient,help,upcoming){
 
 // FB：謝詞是「謝謝某某＋做了什麼」，謝老師時仍謝參與者；關鍵字條列；現場一句話原文放進內文。
 // 語調依活動名稱與關鍵字：舞蹈、表演、比賽類走熱鬧，其餘走溫馨；回顧與志工感謝加關鍵字標籤（預告不加）。
+// 符號依活動主題挑：標題、每句現場畫面、條列各配一個，讓貼文活潑；符號只是裝飾，不多寫任何沒發生的事。
+const THEMES=[
+ [/舞/,'💃',['🎶','✨','😊','👏']],
+ [/唱|歌|音樂|鼓|樂器|卡拉/,'🎤',['🎵','✨','😊','👏']],
+ [/餐|吃|煮|料理|灶|食|點心|湯|粽|麵|包子|飯|烤/,'🍲',['🥢','😋','✨','❤️']],
+ [/運動|健走|球|操|伸展|體適能|太極|瑜珈|騎/,'💪',['🏃','✨','😊','👍']],
+ [/手作|畫|彩繪|編織|DIY|美勞|剪紙|黏土|花藝|插花/i,'🎨',['✂️','✨','😊','👍']],
+ [/表演|演出|比賽|踩街|闖關|晚會|慶/,'🎉',['👏','✨','😊','🎊']],
+ [/課|講座|學|讀|識字|健康|防詐|宣導/,'📚',['✏️','💡','😊','👍']]
+];
+function theme(topic){for(const [re,mark,icons] of THEMES)if(re.test(topic))return {mark,icons};return {mark:'🌿',icons:['✨','😊','🌸','❤️']}}
 function compose(name,items,tone,photos,kind,recipient,help,scene){
  const clean=s=>s.replace(/[^\p{L}\p{N}_]/gu,'');
- const list=items.map(x=>'・'+x).join('\n');
- const said=sceneText(scene||'');
+ const pre=tone==='活動預告';
+ const list=items.map(x=>(pre?'🔸 ':'✅ ')+x).join('\n');
  const topic=name+items.join('');
+ const {mark,icons}=theme(topic);
+ const lines=sceneText(scene||'').split('\n').filter(Boolean);
+ const said=lines.map((s,i)=>(pre?'📌':icons[i%icons.length])+' '+s).join('\n');
  const lively=/舞|表演|演出|比賽|踩街|運動|健走|球|闖關|晚會|唱|歌|鼓/.test(topic);
- const mark=/舞/.test(topic)?'💃':lively?'🎉':'❤️';
  const keyTags=items.map(clean).filter(x=>x.length>=2&&x.length<=8).slice(0,4);
  const tags=extra=>[...new Set(['長流社區',clean(name),...extra].filter(Boolean))].map(x=>'#'+x).join(' ');
- if(tone==='活動預告')return mark+' 長流社區邀大家一起來｜'+name+' '+mark+'\n\n鄉親好朋友，「'+name+'」要來囉！\n'+list+'\n'+(said?'\n'+said+'\n':'')+'\n歡迎大家揪伴來參加！\n\n'+tags([]);
+ if(pre)return '📣 長流社區邀大家一起來｜'+name+' '+mark+'\n\n鄉親好朋友，「'+name+'」要來囉！🎉\n'+list+'\n'+(said?'\n'+said+'\n':'')+'\n🙋 歡迎大家揪伴來參加！\n\n'+tags([]);
  const who=recipient||(help&&kind?(kind==='老師'?'老師':'活動團隊'):'');
  const special=who?'謝謝'+who+(help||'的用心付出')+'！':'';
- if(tone==='志工感謝')return '❤️ '+name+'，謝謝有你們 ❤️\n\n這次「'+name+'」：\n'+list+(said?'\n\n'+said:'')+'\n\n謝謝一起投入的志工夥伴，大家辛苦了！'+(special?'\n'+special:'')+'\n\n'+tags([...keyTags,'志工夥伴']);
- const closing=lively?'大家一起動起來，長流社區越來越熱鬧！💪':'有大家作伴，社區就多一份溫暖。❤️';
- return mark+' 長流社區活動手記｜'+name+' '+mark+'\n\n'+(said?said+'\n\n這次的活動內容：\n'+list:'這次「'+name+'」的幾個片段：\n'+list)+'\n'+(photos?'\n一起來看看活動照片吧！📸\n':'')+'\n'+(special?special+'\n也':'')+'謝謝每一位一起參與的鄉親和幫忙的夥伴！'+closing+'\n\n'+tags(keyTags);
+ if(tone==='志工感謝')return '❤️ '+name+'，謝謝有你們 ❤️\n\n📝 這次「'+name+'」：\n'+list+(said?'\n\n'+said:'')+'\n\n🙏 謝謝一起投入的志工夥伴，大家辛苦了！'+(special?'\n🌟 '+special:'')+'\n\n'+tags([...keyTags,'志工夥伴']);
+ const closing=lively?'大家一起動起來，長流社區越來越熱鬧！💪':'有大家作伴，社區就多一份溫暖 ❤️';
+ return mark+' 長流社區活動手記｜'+name+' '+mark+'\n\n'+(said?said+'\n\n📝 這次的活動內容：\n'+list:'📝 這次「'+name+'」的幾個片段：\n'+list)+'\n'+(photos?'\n📸 一起來看看活動照片吧！\n':'')+'\n'+(special?'🙏 '+special+'\n🤝 也':'🤝 ')+'謝謝每一位一起參與的鄉親和幫忙的夥伴！\n'+closing+'\n\n'+tags(keyTags);
 }
 
 // 「現場看到的事」在預告時改問「想提醒鄉親的話」。
@@ -123,17 +139,17 @@ el('form').onsubmit=e=>{e.preventDefault();const name=el('name').value.trim(),it
  el('result').scrollIntoView({block:'nearest'});};
 
 async function copyText(text){try{await navigator.clipboard.writeText(text);return true}catch{return false}}
-function connectCopy(area,button,status){
+function connectCopy(area,button,status,prep=t=>t){
  const draft=el(area),action=el(button),notice=el(status);
  draft.oninput=()=>{refreshButtons();notice.textContent='';dirty[area]=true;fit(draft);disarm();updateHist();save()};
- action.onclick=async()=>{if(await copyText(draft.value))notice.textContent='已複製，可以去貼上了。';else{draft.focus();draft.select();notice.textContent='已把全文選起來，請長按文字選「複製」。'}};
+ action.onclick=async()=>{if(await copyText(prep(draft.value)))notice.textContent='已複製，可以去貼上了。';else{draft.value=prep(draft.value);draft.focus();draft.select();notice.textContent='已把全文選起來，請長按文字選「複製」。'}};
 }
-connectCopy('output','copy','status');
+connectCopy('output','copy','status',fbText);
 connectCopy('line','copyLine','lineStatus');
 
 // 分享到 FB：FB 不讓別的 App 預先填文字，所以先複製文字，再把照片送進 FB，發文時長按貼上。
 el('shareFb').onclick=async()=>{
- const text=el('output').value,copied=await copyText(text),files=[...selected.values()].map(x=>x.file),notice=el('status');
+ const text=fbText(el('output').value),copied=await copyText(text),files=[...selected.values()].map(x=>x.file),notice=el('status');
  const data=files.length?{files,text}:{text};
  let ok=false;try{ok=!!(navigator.canShare&&navigator.canShare(data))}catch{}
  if(!ok){notice.textContent=(copied?'文字已複製。':'請先按「複製文字」。')+'這支手機不能直接分享，請打開 FB 發文，長按貼上文字，再加照片。';return}
