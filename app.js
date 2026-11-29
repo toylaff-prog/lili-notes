@@ -8,6 +8,19 @@ function render(){
   remove.onclick=()=>{URL.revokeObjectURL(item.url);selected.delete(key);render()};box.append(img,remove);el('photos').append(box);
  }
  el('count').textContent=selected.size?'已選 '+selected.size+' 張，還可以再加。':'可以選很多張。照片只留在這支手機，不會上傳。';
+ renderCaptions();
+}
+// 中文數字（照片一、照片二…）
+function zh(n){const d='〇一二三四五六七八九';if(n<=10)return n===10?'十':d[n];if(n<20)return '十'+d[n%10];return d[Math.floor(n/10)]+'十'+(n%10?d[n%10]:'')}
+// ⑤ 成果頁的照片說明：每張照片一格，可不填。
+function renderCaptions(){
+ const box=el('captions');if(!box)return;box.replaceChildren();if(!selected.size)return;
+ const head=document.createElement('label');head.textContent='照片說明（可不填，會印在照片下面）';head.style.fontWeight='700';box.append(head);
+ let i=0;for(const item of selected.values()){
+  i++;const row=document.createElement('div'),img=document.createElement('img'),inp=document.createElement('input');
+  row.className='cap';img.src=item.url;img.alt='';inp.type='text';inp.value=item.caption||'';inp.placeholder='照片'+zh(i)+'，例如：老師示範走位';inp.setAttribute('aria-label','照片'+zh(i)+'的說明');
+  inp.oninput=()=>{item.caption=inp.value};row.append(img,inp);box.append(row);
+ }
 }
 // 同一次選取裡的照片一定是不同張，全部加入；跨次選取時檔名、大小、修改時間都相同才視為重複。
 el('files').onchange=e=>{const batch=new Set();for(const file of e.target.files){let key=JSON.stringify([file.name,file.size,file.lastModified]);if(batch.has(key))key+='#'+batch.size;else if(selected.has(key))continue;batch.add(key);selected.set(key,{file,url:URL.createObjectURL(file)})}e.target.value='';render()};
@@ -52,10 +65,10 @@ function sceneLabel(){const pre=el('tone').value==='活動預告';el('sceneLabel
 el('tone').addEventListener('change',sceneLabel);
 
 // 暫存目前表單與草稿；手動修改過的草稿，重新產生前要再按一次。
-const SAVE_KEY='lili-draft-v1',FIELDS=['name','keys','scene','tone','kind','recipient','help','output','line'];
+const SAVE_KEY='lili-draft-v1',FIELDS=['name','keys','scene','tone','kind','recipient','help','output','line','org','date','place','partner','men','women','effect'];
 const dirty={output:false,line:false};let current=null;
 function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify({...Object.fromEntries(FIELDS.map(id=>[id,el(id).value])),dirty,current}))}catch{}}
-for(const id of ['name','keys','scene','recipient','help'])el(id).addEventListener('input',save);
+for(const id of ['name','keys','scene','recipient','help','org','date','place','partner','men','women','effect'])el(id).addEventListener('input',save);
 for(const id of ['tone','kind'])el(id).addEventListener('change',save);
 
 // 最近 10 場草稿，存在這支手機。
@@ -127,6 +140,32 @@ el('shareFb').onclick=async()=>{
  catch(e){notice.textContent=e&&e.name==='AbortError'?'已取消分享。':(copied?'文字已複製。':'')+'分享沒有成功，請打開 FB 發文，長按貼上文字，再加照片。'}
 };
 el('sendLine').addEventListener('click',e=>{if(el('sendLine').getAttribute('aria-disabled')==='true'){e.preventDefault();return}el('lineStatus').textContent='正在打開 LINE：選好聯絡人後按傳送。'});
+
+// ⑤ 核銷成果頁：只用小編填的資料；沒填的印成空白線讓人手寫，不自己補人數或成效。
+const LINE_BLANK='＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿';
+function rocDate(v){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||'');return m?(m[1]-1911)+' 年 '+Number(m[2])+' 月 '+Number(m[3])+' 日':'＿＿＿ 年 ＿＿ 月 ＿＿ 日'}
+function count(v){return /^\d+$/.test(String(v).trim())?Number(v):null}
+function makeReport(){
+ const name=el('name').value.trim(),notice=el('reportStatus');
+ if(!name){notice.textContent='請先在 ② 寫活動名稱。';el('name').focus();return}
+ const items=el('keys').value.split(/[、，,；;。\n\u3000]+/).map(x=>x.trim()).filter(Boolean),said=sceneText(el('scene').value);
+ const men=count(el('men').value),women=count(el('women').value),org=el('org').value.trim()||LINE_BLANK;
+ const people='男 '+(men??'＿＿')+' 人、女 '+(women??'＿＿')+' 人，合計 '+(men!==null&&women!==null?men+women:'＿＿')+' 人';
+ const rows=[['活動名稱',name],['辦理日期',rocDate(el('date').value)],['辦理地點',el('place').value.trim()||LINE_BLANK],['主辦單位',org],['協辦單位',el('partner').value.trim()||LINE_BLANK],
+  ['參加人數\n（受益人次）',people],['活動內容',(items.map(x=>'・'+x).join('\n')||LINE_BLANK)+(said?'\n'+said:'')],['執行成效',el('effect').value.trim()||[LINE_BLANK,LINE_BLANK,LINE_BLANK].join('\n')]];
+ const rep=el('report');rep.replaceChildren();
+ const h1=document.createElement('h1');h1.append(org,document.createElement('br'),name+' 成果報告');rep.append(h1);
+ const table=document.createElement('table');for(const [k,v] of rows){const tr=document.createElement('tr'),th=document.createElement('th'),td=document.createElement('td');th.textContent=k;th.style.whiteSpace='pre-line';td.textContent=v;tr.append(th,td);table.append(tr)}rep.append(table);
+ const h2=document.createElement('h2');h2.textContent='成果照片';rep.append(h2);
+ if(selected.size){const grid=document.createElement('div');grid.className='pics';let i=0;for(const item of selected.values()){i++;const f=document.createElement('figure'),img=document.createElement('img'),c=document.createElement('figcaption');img.src=item.url;img.alt=item.caption||'';c.textContent='照片'+zh(i)+'：'+((item.caption||'').trim()||name+'活動照片');f.append(img,c);grid.append(f)}rep.append(grid)}
+ else{const p=document.createElement('p');p.className='blank';p.textContent='（還沒選照片：請到 ① 選照片，再按一次「產生成果頁」。）';rep.append(p)}
+ const sign=document.createElement('div');sign.className='sign';for(const k of ['承辦人：','理事長：']){const sp=document.createElement('span');sp.textContent=k+'＿＿＿＿＿＿＿＿';sign.append(sp)}rep.append(sign);
+ el('reportWrap').hidden=false;
+ notice.textContent=selected.size?'成果頁好了，在這頁最下面。按「列印或存成 PDF」。':'成果頁好了，但還沒有照片：請到 ① 選照片後再按一次。';
+ el('reportWrap').scrollIntoView({block:'start'});
+}
+el('makeReport').onclick=makeReport;
+el('printReport').onclick=()=>{try{window.print()}catch{}};
 
 // 重新打開時還原上次的表單、草稿和歷史。
 function restore(){try{const d=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(d){for(const id of FIELDS)if(typeof d[id]==='string')el(id).value=d[id];Object.assign(dirty,d.dirty||{});if(typeof d.current==='number')current=d.current}}catch{}
