@@ -9,6 +9,7 @@ function render(){
  }
  el('count').textContent=selected.size?'已選 '+selected.size+' 張，還可以再加。':'可以選很多張。照片只留在這支手機，不會上傳。';
  renderCaptions();
+ if(typeof aiRefresh==='function')aiRefresh();
 }
 // 中文數字（照片一、照片二…）
 function zh(n){const d='〇一二三四五六七八九';if(n<=10)return n===10?'十':d[n];if(n<20)return '十'+d[n%10];return d[Math.floor(n/10)]+'十'+(n%10?d[n%10]:'')}
@@ -57,7 +58,7 @@ function compose(name,items,tone,photos,kind,recipient,help,scene){
  const special=who?'謝謝'+who+(help||'的用心付出')+'！':'';
  if(tone==='志工感謝')return '❤️ '+name+'，謝謝有你們 ❤️\n\n這次「'+name+'」：\n'+list+(said?'\n\n'+said:'')+'\n\n謝謝一起投入的志工夥伴，大家辛苦了！'+(special?'\n'+special:'')+'\n\n'+tags([...keyTags,'志工夥伴']);
  const closing=lively?'大家一起動起來，長流社區越來越熱鬧！💪':'有大家作伴，社區就多一份溫暖。❤️';
- return mark+' 長流社區活動手記｜'+name+' '+mark+'\n\n這次「'+name+'」的幾個片段：\n'+list+(said?'\n\n'+said:'')+'\n'+(photos?'\n一起來看看活動照片吧！📸\n':'')+'\n'+(special?special+'\n也':'')+'謝謝每一位一起參與的鄉親和幫忙的夥伴！'+closing+'\n\n'+tags(keyTags);
+ return mark+' 長流社區活動手記｜'+name+' '+mark+'\n\n'+(said?said+'\n\n這次的活動內容：\n'+list:'這次「'+name+'」的幾個片段：\n'+list)+'\n'+(photos?'\n一起來看看活動照片吧！📸\n':'')+'\n'+(special?special+'\n也':'')+'謝謝每一位一起參與的鄉親和幫忙的夥伴！'+closing+'\n\n'+tags(keyTags);
 }
 
 // 「現場看到的事」在預告時改問「想提醒鄉親的話」。
@@ -167,10 +168,78 @@ function makeReport(){
 el('makeReport').onclick=makeReport;
 el('printReport').onclick=()=>{try{window.print()}catch{}};
 
+// AI 看照片：照片縮小後送到自己的 Google Apps Script，由它呼叫 Gemini；想出來的句子要小編勾選才放進去。
+const AI_KEY='lili-ai-v1';
+const AI_URL_OK=/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;   // 只接受 Apps Script 網址，避免照片被送到別的地方
+function aiConf(){try{const c=JSON.parse(localStorage.getItem(AI_KEY)||'null');return c&&AI_URL_OK.test(c.url)&&c.code?c:null}catch{return null}}
+function aiStore(c){try{c?localStorage.setItem(AI_KEY,JSON.stringify(c)):localStorage.removeItem(AI_KEY)}catch{}}
+function b64url(str){return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function unb64url(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return decodeURIComponent(escape(atob(s)))}
+function aiLink(c){return location.origin+location.pathname+'#ai='+b64url(JSON.stringify({url:c.url,code:c.code}))}
+function aiRefresh(){
+ const c=aiConf(),btn=el('aiDescribe'),hint=el('aiHint');
+ btn.disabled=!c||!selected.size;
+ hint.textContent=!c?'這個功能要先設定一次：請家人打開最下面的「AI 看照片設定」，或傳設定連結給你。'
+  :!selected.size?'先在 ① 選照片，再按這裡。':'按下後，選的照片（最多 6 張）會傳給 Google 的 AI（Gemini）看，只用來想句子。想出來的句子要你勾選才會用。';
+}
+async function shrink(file){
+ let src,w,h;
+ try{src=await createImageBitmap(file);w=src.width;h=src.height}
+ catch{src=new Image();src.src=URL.createObjectURL(file);await src.decode();w=src.naturalWidth;h=src.naturalHeight}
+ const k=Math.min(1,1024/Math.max(w,h)),cv=document.createElement('canvas');cv.width=Math.round(w*k);cv.height=Math.round(h*k);
+ cv.getContext('2d').drawImage(src,0,0,cv.width,cv.height);return cv.toDataURL('image/jpeg',0.8).split(',')[1];
+}
+let aiItems=[],aiCaptions=[];
+el('aiDescribe').onclick=async()=>{
+ const c=aiConf();if(!c||!selected.size){aiRefresh();return}
+ const box=el('aiBox'),status=el('aiStatus'),btn=el('aiDescribe');
+ box.hidden=false;el('aiList').replaceChildren();el('aiUse').hidden=el('aiCaps').hidden=true;
+ status.textContent='正在看照片，大約 10 到 30 秒，請稍等…';btn.disabled=true;
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),90000);
+ try{
+  aiItems=[...selected.values()].slice(0,6);
+  const images=await Promise.all(aiItems.map(x=>shrink(x.file)));
+  const res=await fetch(c.url,{method:'POST',body:JSON.stringify({code:c.code,name:el('name').value.trim(),keys:el('keys').value.trim(),tone:el('tone').value,images}),signal:ctrl.signal});
+  const d=await res.json();
+  if(d.error||!Array.isArray(d.sentences)||!d.sentences.length){status.textContent=d.error||'AI 沒有想出句子，請換幾張照片再試。';return}
+  aiCaptions=Array.isArray(d.captions)?d.captions:[];
+  const list=el('aiList');
+  d.sentences.forEach((t,i)=>{const li=document.createElement('li'),lb=document.createElement('label'),cb=document.createElement('input'),sp=document.createElement('span');cb.type='checkbox';cb.value=String(t);cb.id='aiS'+i;sp.textContent=String(t);lb.append(cb,sp);li.append(lb);list.append(li)});
+  el('aiUse').hidden=false;el('aiCaps').hidden=!aiCaptions.some(x=>String(x||'').trim());
+  status.textContent='AI 想了 '+d.sentences.length+' 句。請勾選照片裡真的有的，再按「用勾選的句子」。';
+ }catch(e){status.textContent=navigator.onLine===false?'現在沒有網路，看照片需要網路。':e&&e.name==='AbortError'?'等太久了，請晚點再試，或少選幾張照片。':'連不上 AI，請晚點再試。'}
+ finally{clearTimeout(timer);aiRefresh()}
+};
+el('aiUse').onclick=()=>{
+ const picked=[...el('aiList').querySelectorAll('input:checked')].map(x=>x.value);
+ if(!picked.length){el('aiStatus').textContent='請先勾選要用的句子。';return}
+ const sc=el('scene');sc.value=(sc.value.trim()?sc.value.trim()+'\n':'')+picked.join('\n');save();
+ el('aiStatus').textContent='已放進「現場看到的事」，可以再改字。按 ④ 就會寫進貼文。';
+};
+el('aiCaps').onclick=()=>{
+ let n=0;aiItems.forEach((item,i)=>{const t=String(aiCaptions[i]||'').trim();if(t&&[...selected.values()].includes(item)&&!(item.caption||'').trim()){item.caption=t;n++}});
+ renderCaptions();el('aiStatus').textContent=n?'已填好 '+n+' 張照片說明（只填空白的），可以到 ⑤ 再改。':'照片說明原本都有寫了，沒有更動。';
+};
+// 設定：家人填一次；或打開「設定連結」自動設定。
+function aiShowLink(){const c=aiConf();el('aiLinkBox').hidden=!c;if(c){el('aiLink').value=aiLink(c);el('aiUrl').value=c.url;el('aiCode').value=c.code}}
+el('aiSave').onclick=()=>{const url=el('aiUrl').value.trim(),code=el('aiCode').value.trim(),st=el('aiSetupStatus');
+ if(!AI_URL_OK.test(url)){st.textContent='網址要是 https://script.google.com/macros/s/…/exec 這種格式。';return}
+ if(!code){st.textContent='請填通行碼。';return}
+ aiStore({url,code});aiShowLink();aiRefresh();st.textContent='設定好了。下面的設定連結可以傳給小編。'};
+el('aiClear').onclick=()=>{aiStore(null);el('aiUrl').value='';el('aiCode').value='';aiShowLink();aiRefresh();el('aiSetupStatus').textContent='已清除這支手機的 AI 設定。'};
+el('aiCopyLink').onclick=async()=>{el('aiSetupStatus').textContent=await copyText(el('aiLink').value)?'設定連結已複製，可以貼到 LINE 給小編。':'請長按上面的連結文字複製。'};
+(function setupFromHash(){
+ const m=/^#ai=([A-Za-z0-9_-]+)$/.exec(location.hash);if(!m)return;
+ try{const c=JSON.parse(unb64url(m[1]));if(c&&AI_URL_OK.test(c.url)&&c.code){aiStore({url:c.url,code:String(c.code)});el('aiHint').dataset.justSet='1'}}catch{}
+ history.replaceState(null,'',location.pathname+location.search);
+})();
+
 // 重新打開時還原上次的表單、草稿和歷史。
 function restore(){try{const d=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(d){for(const id of FIELDS)if(typeof d[id]==='string')el(id).value=d[id];Object.assign(dirty,d.dirty||{});if(typeof d.current==='number')current=d.current}}catch{}
  sceneLabel();refreshButtons();fit(el('output'));fit(el('line'));renderHist()}
 restore();
+aiShowLink();aiRefresh();
+if(el('aiHint').dataset.justSet){el('aiHint').textContent='AI 看照片已經設定好了。選照片後按上面的按鈕就能用。'}
 
 // 離線可用：放在網站上時註冊 service worker；在不支援的地方（例如 Claude 頁面）會安靜略過。
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){navigator.serviceWorker.register('sw.js').catch(()=>{})}
