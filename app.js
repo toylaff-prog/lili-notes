@@ -157,19 +157,33 @@ function refreshButtons(){const fb=!!el('output').value.trim(),ln=!!el('line').v
 const GEN=el('form').querySelector('button.wide'),GEN_TEXT=GEN.textContent;let armed=false;
 function disarm(){if(armed){armed=false;GEN.textContent=GEN_TEXT;GEN.classList.remove('warn')}}
 
-el('form').onsubmit=e=>{e.preventDefault();const name=el('name').value.trim(),items=el('keys').value.split(/[、，,；;。\n　]+/).map(x=>x.trim()).filter(Boolean);if(!name||!items.length){const field=el(!name?'name':'keys');field.setCustomValidity(!name?'請寫活動名稱':'請寫這次做了哪些事');field.reportValidity();field.oninput=()=>{field.setCustomValidity('');save()};return}
+el('form').onsubmit=async e=>{e.preventDefault();const name=el('name').value.trim(),items=el('keys').value.split(/[、，,；;。\n　]+/).map(x=>x.trim()).filter(Boolean);if(!name||!items.length){const field=el(!name?'name':'keys');field.setCustomValidity(!name?'請寫活動名稱':'請寫這次做了哪些事');field.reportValidity();field.oninput=()=>{field.setCustomValidity('');save()};return}
  const edited=['output','line'].filter(id=>dirty[id]&&el(id).value.trim());
  if(edited.length&&!armed){armed=true;GEN.textContent='再按一次會蓋掉你改過的'+edited.map(id=>id==='output'?' FB 貼文':' LINE 謝詞').join('和');GEN.classList.add('warn');return}
  disarm();
  const tone=el('tone').value,recipient=el('recipient').value.trim(),help=el('help').value.trim(),scene=el('scene').value;
  let kind=el('kind').value;
  if(!kind&&recipient){kind=/老師$/.test(recipient)?'老師':'活動單位';el('kind').value=kind}
- el('output').value=compose(name,items,tone,selected.size,kind,recipient,help,scene);
+ const plain=compose(name,items,tone,selected.size,kind,recipient,help,scene);
  el('line').value=lineThanks(name,items,kind,recipient,help,tone==='活動預告');
+ el('lineStatus').textContent=kind?'':'要產生 LINE 謝詞，請在 ③ 選「傳給誰」或填稱呼。';
+ el('aiCaps').hidden=true;aiCaptions=[];
+ const c=aiConf();let msg='草稿好了，可以直接改字。';
+ if(c&&navigator.onLine!==false){
+  GEN.disabled=true;GEN.textContent='✨ AI 正在寫貼文，請稍等…';
+  el('output').value='';fit(el('output'));fit(el('line'));refreshButtons();
+  el('status').textContent='✨ AI 正在照粉專的口吻寫，大約 30 秒到 1 分鐘…';
+  el('result').scrollIntoView({block:'nearest'});
+  const r=await aiPost(c,{name,keys:el('keys').value.trim(),tone,scene,kind,recipient,help});
+  GEN.disabled=false;GEN.textContent=GEN_TEXT;
+  if(r.post){
+   el('output').value=r.post;aiCaptions=r.captions;el('aiCaps').hidden=!aiCaptions.some(x=>String(x||'').trim());
+   msg='✨ AI 寫好了。請看一下人名、時間和內容對不對，可以直接改字；想換一篇就再按一次 ④。';
+  }else{el('output').value=plain;msg='AI 這次沒寫成（'+r.error+'），先用一般寫法，可以直接改字。'}
+ }else{el('output').value=plain;if(c)msg='現在沒有網路，先用一般寫法，可以直接改字。'}
  fit(el('output'));fit(el('line'));
  dirty.output=dirty.line=false;pushHist(!edited.length);save();refreshButtons();
- el('status').textContent='草稿好了，可以直接改字。';
- el('lineStatus').textContent=kind?'':'要產生 LINE 謝詞，請在 ③ 選「傳給誰」或填稱呼。';
+ el('status').textContent=msg;
  el('result').scrollIntoView({block:'nearest'});};
 
 async function copyText(text){try{await navigator.clipboard.writeText(text);return true}catch{return false}}
@@ -218,7 +232,7 @@ function makeReport(){
 el('makeReport').onclick=makeReport;
 el('printReport').onclick=()=>{try{window.print()}catch{}};
 
-// AI 寫句子：依活動名稱和「做了哪些事」寫；有選照片就縮小後一起送去當參考。送到自己的 Google Apps Script，由它呼叫 Gemini；寫出來的句子要小編勾選才放進去。
+// AI 寫貼文：按 ④ 時，把活動資料（有選照片就縮小後一起）送到自己的 Google Apps Script，由它呼叫 Gemini 照粉專範文的口吻寫整篇；失敗就用一般寫法。
 const AI_KEY='lili-ai-v1';
 const AI_URL_OK=/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;   // 只接受 Apps Script 網址，避免照片被送到別的地方
 function aiConf(){try{const c=JSON.parse(localStorage.getItem(AI_KEY)||'null');return c&&AI_URL_OK.test(c.url)&&c.code?c:null}catch{return null}}
@@ -227,14 +241,11 @@ function b64url(str){return btoa(unescape(encodeURIComponent(str))).replace(/\+/
 function unb64url(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return decodeURIComponent(escape(atob(s)))}
 function aiLink(c){return location.origin+location.pathname+'#ai='+b64url(JSON.stringify({url:c.url,code:c.code}))}
 function aiRefresh(){
- const c=aiConf(),btn=el('aiDescribe'),hint=el('aiHint');
- const topic=el('name').value.trim()||el('keys').value.trim();
- btn.disabled=!c||!topic;
- hint.textContent=!c?'這個功能要先設定一次：請家人打開最下面的「AI 看照片設定」，或傳設定連結給你。'
-  :!topic?'先寫好活動名稱和做了哪些事，再按這裡。'
-  :selected.size?'AI 會依活動主題寫幾句，選的照片（最多 6 張）會傳給 Google 的 AI（Gemini）當參考。寫出來的句子要你勾選才會用。'
-  :'AI 會依活動主題寫幾句；有選照片的話，會拿照片當參考。寫出來的句子要你勾選才會用。';
+ el('aiHint').textContent=aiConf()
+  ?'✨ 已接上 AI：按 ④ 會照粉專平常的口吻寫整篇貼文，大約 30 秒到 1 分鐘。有選照片的話，會一起拿去參考。'
+  :'想讓 AI 照粉專的口吻寫整篇貼文，要先設定一次：請家人打開最下面的「AI 寫貼文設定」，或傳設定連結給你。';
 }
+
 async function shrink(file){
  let src,w,h;
  try{src=await createImageBitmap(file);w=src.width;h=src.height}
@@ -243,36 +254,22 @@ async function shrink(file){
  cv.getContext('2d').drawImage(src,0,0,cv.width,cv.height);return cv.toDataURL('image/jpeg',0.8).split(',')[1];
 }
 let aiItems=[],aiCaptions=[];
-['name','keys'].forEach(id=>el(id).addEventListener('input',aiRefresh));
-el('aiDescribe').onclick=async()=>{
- const c=aiConf();if(!c||!(el('name').value.trim()||el('keys').value.trim())){aiRefresh();return}
- const box=el('aiBox'),status=el('aiStatus'),btn=el('aiDescribe');
- box.hidden=false;el('aiList').replaceChildren();el('aiUse').hidden=el('aiCaps').hidden=true;
- status.textContent='AI 正在寫，大約 30 秒到 1 分鐘，請稍等…';btn.disabled=true;
+// 請 AI 寫整篇 FB 貼文；回傳 {post,captions} 或 {error}。網頁上的「一般寫法」當備案。
+async function aiPost(c,fields){
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),90000);
  try{
   aiItems=[...selected.values()].slice(0,6);
   const images=await Promise.all(aiItems.map(x=>shrink(x.file)));
-  const res=await fetch(c.url,{method:'POST',body:JSON.stringify({code:c.code,name:el('name').value.trim(),keys:el('keys').value.trim(),tone:el('tone').value,images}),signal:ctrl.signal});
+  const res=await fetch(c.url,{method:'POST',body:JSON.stringify({code:c.code,mode:'post',...fields,images}),signal:ctrl.signal});
   const d=await res.json();
-  if(d.error||!Array.isArray(d.sentences)||!d.sentences.length){status.textContent=d.error||'AI 沒有寫出句子，請再按一次試試看。';return}
-  aiCaptions=Array.isArray(d.captions)?d.captions:[];
-  const list=el('aiList');
-  d.sentences.forEach((t,i)=>{const li=document.createElement('li'),lb=document.createElement('label'),cb=document.createElement('input'),sp=document.createElement('span');cb.type='checkbox';cb.value=String(t);cb.id='aiS'+i;sp.textContent=String(t);lb.append(cb,sp);li.append(lb);list.append(li)});
-  el('aiUse').hidden=false;el('aiCaps').hidden=!aiCaptions.some(x=>String(x||'').trim());
-  status.textContent='AI 寫了 '+d.sentences.length+' 句。請勾選想用、而且符合實際情形的，再按「用勾選的句子」。';
- }catch(e){status.textContent=navigator.onLine===false?'現在沒有網路，AI 寫句子需要網路。':e&&e.name==='AbortError'?'等太久了，請晚點再試，或少選幾張照片。':'連不上 AI，請晚點再試。'}
- finally{clearTimeout(timer);aiRefresh()}
-};
-el('aiUse').onclick=()=>{
- const picked=[...el('aiList').querySelectorAll('input:checked')].map(x=>x.value);
- if(!picked.length){el('aiStatus').textContent='請先勾選要用的句子。';return}
- const sc=el('scene');sc.value=(sc.value.trim()?sc.value.trim()+'\n':'')+picked.join('\n');save();
- el('aiStatus').textContent='已放進「現場看到的事」，可以再改字。按 ④ 就會寫進貼文。';
-};
+  if(d.error||typeof d.post!=='string'||!d.post.trim())return{error:d.error||'AI 沒有寫出內容'};
+  return{post:d.post.trim(),captions:Array.isArray(d.captions)?d.captions:[]};
+ }catch(e){return{error:navigator.onLine===false?'現在沒有網路':e&&e.name==='AbortError'?'等太久了':'連不上 AI'}}
+ finally{clearTimeout(timer)}
+}
 el('aiCaps').onclick=()=>{
  let n=0;aiItems.forEach((item,i)=>{const t=String(aiCaptions[i]||'').trim();if(t&&[...selected.values()].includes(item)&&!(item.caption||'').trim()){item.caption=t;n++}});
- renderCaptions();el('aiStatus').textContent=n?'已填好 '+n+' 張照片說明（只填空白的），可以到 ⑤ 再改。':'照片說明原本都有寫了，沒有更動。';
+ renderCaptions();el('aiCaps').hidden=true;el('status').textContent=n?'已填好 '+n+' 張照片說明（只填空白的），可以到 ⑤ 再改。':'照片說明原本都有寫了，沒有更動。';
 };
 // 設定：家人填一次；或打開「設定連結」自動設定。
 function aiShowLink(){const c=aiConf();el('aiLinkBox').hidden=!c;if(c){el('aiLink').value=aiLink(c);el('aiUrl').value=c.url;el('aiCode').value=c.code}}
@@ -293,7 +290,7 @@ function restore(){try{const d=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'
  sceneLabel();refreshButtons();fit(el('output'));fit(el('line'));renderHist()}
 restore();
 aiShowLink();aiRefresh();
-if(el('aiHint').dataset.justSet){el('aiHint').textContent='AI 寫句子已經設定好了。寫好活動名稱後按上面的按鈕就能用。'}
+if(el('aiHint').dataset.justSet){el('aiHint').textContent='✨ AI 寫貼文已經設定好了。填好活動資料後按 ④，就會照粉專的口吻寫整篇。'}
 
 // 離線可用：放在網站上時註冊 service worker；在不支援的地方（例如 Claude 頁面）會安靜略過。
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){navigator.serviceWorker.register('sw.js').catch(()=>{})}
