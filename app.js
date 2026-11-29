@@ -93,16 +93,50 @@ const HIST_KEY='lili-history-v1';
 function loadHist(){try{const h=JSON.parse(localStorage.getItem(HIST_KEY)||'[]');return Array.isArray(h)?h:[]}catch{return[]}}
 function saveHist(h){try{localStorage.setItem(HIST_KEY,JSON.stringify(h.slice(0,10)))}catch{}}
 function stamp(t){const d=new Date(t);return (d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+// 刪除要按兩次：第一次按鈕變紅色「再按一次刪除」，4 秒內再按才真的刪，避免長輩誤觸。
+function twoTap(btn,label,confirmLabel,action){
+ btn.textContent=label;
+ btn.onclick=()=>{
+  if(btn.dataset.armed){clearTimeout(+btn.dataset.timer);action();return}
+  document.querySelectorAll('[data-armed]').forEach(b=>b.dispatchEvent(new Event('disarm')));
+  btn.dataset.armed='1';btn.textContent=confirmLabel;btn.classList.add('warn');
+  btn.dataset.timer=setTimeout(()=>btn.dispatchEvent(new Event('disarm')),4000);
+ };
+ btn.addEventListener('disarm',()=>{clearTimeout(+btn.dataset.timer);delete btn.dataset.armed;btn.textContent=label;btn.classList.remove('warn')});
+}
 function renderHist(){
  const h=loadHist(),list=el('history');list.replaceChildren();
+ el('clearHist').hidden=!h.length;
  if(!h.length){const li=document.createElement('li');li.className='hint';li.textContent='還沒有草稿。按 ④ 之後會自動存在這裡。';list.append(li);return}
  for(const it of h){
-  const li=document.createElement('li'),b=document.createElement('button'),t=document.createElement('span'),s=document.createElement('small');
+  const li=document.createElement('li'),b=document.createElement('button'),t=document.createElement('span'),s=document.createElement('small'),del=document.createElement('button');
   b.type='button';if(it.id===current)b.className='now';
   t.textContent=it.name||'（未命名）';s.textContent=stamp(it.id)+'・'+(it.tone||'')+(it.id===current?'・目前':'');
-  b.append(t,s);b.onclick=()=>useHist(it.id);li.append(b);list.append(li);
+  b.append(t,s);b.onclick=()=>useHist(it.id);
+  del.type='button';del.className='del';del.setAttribute('aria-label','刪除「'+(it.name||'未命名')+'」草稿');
+  twoTap(del,'🗑 刪除','再按一次刪除',()=>deleteHist(it.id));
+  li.append(b,del);list.append(li);
  }
 }
+// 刪掉一筆草稿；刪的是上面正在看的那篇，就一起清掉上面的 FB 貼文和 LINE 謝詞（活動名稱等欄位留著，方便重寫）。
+function clearCurrent(){
+ current=null;el('output').value='';el('line').value='';dirty.output=dirty.line=false;disarm();
+ refreshButtons();fit(el('output'));fit(el('line'));save();
+}
+function deleteHist(id){
+ const it=loadHist().find(x=>x.id===id),name=it&&it.name||'草稿';
+ saveHist(loadHist().filter(x=>x.id!==id));
+ if(id===current)clearCurrent();
+ renderHist();el('histStatus').textContent='已刪除「'+name+'」。';
+}
+// 刪除全部草稿；結果區的「刪除這篇」刪掉上面正在看的那篇（有存過的話，也從最近的草稿拿掉）。
+twoTap(el('clearHist'),'🗑 刪除全部草稿','再按一次，全部刪除',()=>{const had=current;saveHist([]);if(had)clearCurrent();renderHist();el('histStatus').textContent='最近的草稿都刪除了。'});
+twoTap(el('delCurrent'),'🗑 刪除這篇','再按一次刪除這篇',()=>{
+ const name=el('name').value.trim()||'這篇';
+ if(current)saveHist(loadHist().filter(x=>x.id!==current));
+ clearCurrent();renderHist();
+ el('status').textContent='已刪除「'+name+'」。上面的活動資料還在，可以重新產生。';el('lineStatus').textContent='';
+});
 // 沒改過就重按產生：取代同一場的那筆；改過才另存一筆，舊的修改版不會不見。
 function pushHist(replace){let h=loadHist();const name=el('name').value.trim();if(replace)h=h.filter(x=>!(x.id===current&&x.name===name));current=Date.now();h.unshift({id:current,name,tone:el('tone').value,fb:el('output').value,line:el('line').value});saveHist(h);renderHist()}
 function updateHist(){if(!current)return;const h=loadHist(),it=h.find(x=>x.id===current);if(it){it.fb=el('output').value;it.line=el('line').value;saveHist(h)}}
@@ -118,7 +152,7 @@ function useHist(id){
 
 // 按鈕狀態：草稿有字才能複製、分享、傳 LINE。
 function setLineLink(){const t=el('line').value,a=el('sendLine');if(t.trim()){a.href='https://line.me/R/msg/text/?'+encodeURIComponent(t);a.setAttribute('aria-disabled','false')}else{a.href='#';a.setAttribute('aria-disabled','true')}}
-function refreshButtons(){const fb=!!el('output').value.trim(),ln=!!el('line').value.trim();el('copy').disabled=!fb;el('shareFb').disabled=!fb;el('copyLine').disabled=!ln;setLineLink()}
+function refreshButtons(){const fb=!!el('output').value.trim(),ln=!!el('line').value.trim();el('copy').disabled=!fb;el('shareFb').disabled=!fb;el('copyLine').disabled=!ln;el('delCurrent').hidden=!(fb||ln);setLineLink()}
 
 const GEN=el('form').querySelector('button.wide'),GEN_TEXT=GEN.textContent;let armed=false;
 function disarm(){if(armed){armed=false;GEN.textContent=GEN_TEXT;GEN.classList.remove('warn')}}
